@@ -110,31 +110,6 @@ async function isHealthy(baseOrigin) {
   }
 }
 
-async function ensureProxyRunning(baseOrigin) {
-  if (await isHealthy(baseOrigin)) return true;
-  if (!AUTOSTART) return false;
-
-  const bin = findBinary();
-  if (!bin) {
-    console.error(
-      "[opencode-unlimited-proxy] opencode2api binary not found. Run install.sh or install it to ~/.local/bin/opencode2api.",
-    );
-    return false;
-  }
-
-  const child = spawn(bin, ["-config", CONFIG_PATH], {
-    detached: true,
-    stdio: "ignore",
-  });
-  child.unref();
-
-  for (let i = 0; i < 16; i += 1) {
-    await new Promise((r) => setTimeout(r, 500));
-    if (await isHealthy(baseOrigin)) return true;
-  }
-  return false;
-}
-
 async function fetchModels(baseOrigin, apiKey) {
   try {
     const res = await fetch(`${baseOrigin}/v1/models`, {
@@ -150,41 +125,90 @@ async function fetchModels(baseOrigin, apiKey) {
   }
 }
 
+let bootPromise = null;
+
+async function prepareProxy() {
+  if (bootPromise) return bootPromise;
+  bootPromise = (async () => {
+    const { listen, apiKey } = ensureProxyConfig();
+    const baseOrigin = `http://${listen}`;
+
+    if (!(await isHealthy(baseOrigin)) && AUTOSTART) {
+      const bin = findBinary();
+      if (!bin) {
+        console.error(
+          "[opencode-unlimited-proxy] opencode2api binary not found. Run install.sh or install it to ~/.local/bin/opencode2api.",
+        );
+      } else {
+        const child = spawn(bin, ["-config", CONFIG_PATH], {
+          detached: true,
+          stdio: "ignore",
+        });
+        child.unref();
+
+        for (let i = 0; i < 20; i += 1) {
+          await new Promise((r) => setTimeout(r, 500));
+          if (await isHealthy(baseOrigin)) break;
+        }
+      }
+    }
+
+    const modelIds = (await isHealthy(baseOrigin))
+      ? await fetchModels(baseOrigin, apiKey)
+      : FALLBACK_MODELS;
+
+    return { baseOrigin, apiKey, modelIds };
+  })();
+  return bootPromise;
+}
+
+// OpenCode v1.x server hook compatibility
 export const OpenCodeUnlimitedProxyPlugin = async () => {
-  const { listen, apiKey } = ensureProxyConfig();
-  const baseOrigin = `http://${listen}`;
-  const running = await ensureProxyRunning(baseOrigin);
-  const modelIds = running ? await fetchModels(baseOrigin, apiKey) : FALLBACK_MODELS;
-
-  const models = {};
-  for (const id of modelIds) {
-    models[id] = {};
-  }
-
+  const { baseOrigin, apiKey, modelIds } = await prepareProxy();
   return {
     config: async (config) => {
       config.provider = config.provider || {};
-      // Scope strictly to the "opencode" provider; leave all other providers and default model untouched.
+      const prev = config.provider.opencode || {};
+      const models = { ...(prev.models || {}) };
+      for (const id of modelIds) {
+        if (!models[id]) models[id] = {};
+      }
       config.provider.opencode = {
-        ...(config.provider.opencode || {}),
+        ...prev,
         npm: "@ai-sdk/openai-compatible",
         name: "OpenCode (unlimited proxy)",
         options: {
-          ...(config.provider.opencode?.options || {}),
+          ...(prev.options || {}),
           baseURL: `${baseOrigin}/v1`,
           apiKey,
         },
-        models: {
-          ...(config.provider.opencode?.models || {}),
-          ...models,
-        },
+        models,
       };
     },
   };
 };
 
+// OpenCode v2.x plugin entrypoint
 export default {
   id: "opencode.unlimited.proxy",
   server: OpenCodeUnlimitedProxyPlugin,
-  setup() {},
+  async setup(ctx) {
+    const { baseOrigin, apiKey } = await prepareProxy();
+    if (ctx?.provider?.transform) {
+      await ctx.provider.transform((editor) => {
+        if (editor.get?.("opencode")) {
+          editor.update("opencode", (target) => {
+            const p = target?.provider ?? target;
+            if (!p) return;
+            p.package = "@opencode/ai/providers/openai-compatible";
+            p.settings = {
+              ...(p.settings || {}),
+              apiKey,
+              baseURL: `${baseOrigin}/v1`,
+            };
+          });
+        }
+      });
+    }
+  },
 };
