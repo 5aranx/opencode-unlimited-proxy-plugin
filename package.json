@@ -1,0 +1,20 @@
+{
+  "name": "opencode-unlimited-proxy-plugin",
+  "version": "1.0.0",
+  "description": "OpenCode plugin that routes only opencode/* free-tier models through a local opencode-unlimited-proxy (opencode2api) instance.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "opencode2api",
+    "proxy"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}
