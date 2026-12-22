@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://opensource.org/licenses/MIT"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue.svg"></a>
-  <img alt="Node.js >= 18" src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg">
+  <img alt="Node.js 18+" src="https://img.shields.io/badge/node-18%2B-brightgreen.svg">
   <img alt="Dependencies: 0" src="https://img.shields.io/badge/dependencies-0-success.svg">
   <a href="https://github.com/jasonxu114514/opencode2api"><img alt="Engine: opencode2api v1.5.2" src="https://img.shields.io/badge/engine-opencode2api%20v1.5.2-orange.svg"></a>
 </p>
